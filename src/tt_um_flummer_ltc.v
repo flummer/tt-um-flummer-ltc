@@ -49,7 +49,7 @@ module tt_um_flummer_ltc (
                        : 'b0000000;
 
     // List all unused inputs to prevent warnings
-    wire _unused = &{ena, uio_in[7]};
+    wire _unused = &{ena, ui_in[1:0], ui_in[7:5], uio_in[7:0]};
 
     // set unused io pins to inputs
     assign uio_oe[6:0] = 7'b0;
