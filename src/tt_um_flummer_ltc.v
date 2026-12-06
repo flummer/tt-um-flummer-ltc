@@ -16,26 +16,43 @@ module tt_um_flummer_ltc (
     input  wire       rst_n     // reset_n - low to reset
     );
 
-    assign uio_oe  = 8'b10000000;
-
+    wire [1:0] framerate;
+    wire dropframe;
     wire timecode;
+
+    ltc ltc (
+        .clk        (clk), 
+        .reset_n    (rst_n),
+        // inputs
+        .framerate  (framerate),
+        .dropframe  (dropframe),
+        // outputs
+        .timecode   (timecode)
+    );
+
+    // Setup in
+    assign framerate = ui_in[3:2];
+    assign dropframe = ui_in[4];
+
+    // LTC Timecode out
+    assign uio_oe[7]  = 1'b1;
     assign uio_out[7] = timecode;
+
+    // debug out
+    // show decimal point lit, if using dropframe
+    assign uo_out[7] = dropframe;
+    // try to indicate framerate: 4 = 24fps, 5 = 25fps, 9 = 29.97fps, 3 = 30fps
+    assign uo_out[6:0] = (framerate == 2'b00) ? 'b1100110
+                       : (framerate == 2'b01) ? 'b1101101
+                       : (framerate == 2'b10) ? 'b1100111
+                       : (framerate == 2'b11) ? 'b1001111
+                       : 'b0000000;
 
     // List all unused inputs to prevent warnings
     wire _unused = &{ena, uio_in[7]};
 
-    // just simple logic to use IO and have something very simple
-    assign uo_out[0] = ui_in[7] & ui_in[6] & ui_in[5] & ui_in[4] & ui_in[1] & ui_in[0];
-    assign uo_out[7:1] = uio_in[6:0];
+    // set unused io pins to inputs
+    assign uio_oe[6:0] = 7'b0;
     assign uio_out[6:0] = 7'b0;
-
-    ltc ltc (
-    .clk        (clk), 
-    .reset_n    (rst_n),
-    // inputs
-    .framerate  (ui_in[3:2]),
-    // outputs
-    .timecode      (timecode)
-    );
 
 endmodule

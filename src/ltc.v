@@ -9,26 +9,27 @@ module ltc (
     input wire clk, 
     input wire reset_n,
     input wire [1:0] framerate,
+    input wire dropframe,
     output reg timecode
-	);
+    );
 
-	wire reset = !reset_n;
+    wire reset = !reset_n;
 
     reg [3:0] frm_u;
     reg [1:0] frm_d;
-	reg [3:0] sec_u;
+    reg [3:0] sec_u;
     reg [2:0] sec_d;
     reg [3:0] min_u;
     reg [2:0] min_d;
     reg [3:0] hrs_u;
     reg [1:0] hrs_d;
     reg [23:0] frm_counter;
-    reg [11:0] bit_counter;
+    reg [13:0] bit_counter;
     reg [79:0] output_buffer;
 
-	reg bit_clk;
+    reg bit_clk;
 
-	always @(posedge sys_clk) begin
+    always @(posedge sys_clk) begin
         if(reset) begin
             frm_u <= 0;
             frm_d <= 0;
@@ -44,49 +45,62 @@ module ltc (
             output_buffer <= 0;
             timecode <= 0;
         end else begin
-            if(frm_u == 10) begin
-                frm_u <= 0;
-                frm_d <= frm_d + 1;
-            end
-            if((framerate == 2'b00 && frm_d == 2 && frm_u == 4) || (framerate == 2'b01 && frm_d == 2 && frm_u == 5) || (framerate == 2'b11 && frm_d == 3 && frm_u == 0)) begin
-                frm_u <= 0;
-                frm_d <= 0;
-                sec_u <= sec_u + 1;
-            end
-            if(sec_u == 10) begin
-                sec_u <= 0;
-                sec_d <= sec_d + 1;
-            end
-            if(sec_d == 6) begin
-                sec_d <= 0;
-                min_u <= min_u + 1;
-            end
-            if(min_u == 10) begin
-                min_u <= 0;
-                min_d <= min_d + 1;
-            end
-            if(min_d == 6) begin
-                min_d <= 0;
-                hrs_u <= hrs_u + 1;
-            end
-            if(hrs_u == 10) begin
-                hrs_u <= 0;
-                hrs_d <= hrs_d + 1;
-            end
-            if(hrs_d == 2 && hrs_u == 4) begin
-                hrs_u <= 0;
-                hrs_d <= 0;
-            end
+            frm_counter <= frm_counter + 1;
 
             // frame counter
-            // 12MHz: 25 fps: 480000, 24 fps: 500000, 30 fps: 400000
-            frm_counter <= frm_counter + 1;
-            if((framerate == 2'b00 && frm_counter + 1 == 500_000) || (framerate == 2'b01 && frm_counter + 1 == 480_000) || (framerate == 2'b11 && frm_counter + 1 == 400_000)) begin
+            // 12MHz: 24 fps: 500000, 25 fps: 480000, 29.97 fps: 400400, 30 fps: 400000
+            // 24MHz: 24 fps: 1000000, 25 fps: 960000, 29.97 fps: 800800,  30 fps: 800000
+            if((framerate == 2'b00 && frm_counter + 1 == 1_000_000) || (framerate == 2'b01 && frm_counter + 1 == 960_000) || (framerate == 2'b10 && frm_counter + 1 == 800_800) || (framerate == 2'b11 && frm_counter + 1 == 800_000)) begin
                 frm_u <= frm_u + 1;
                 frm_counter <= 0;
             end
 
-            if(frm_counter == 1) begin
+            if(frm_counter == 1 && frm_u == 10) begin
+                frm_u <= 0;
+                frm_d <= frm_d + 1;
+            end
+
+            if(frm_counter == 2 && ((framerate == 2'b00 && frm_d == 2 && frm_u == 4) || (framerate == 2'b01 && frm_d == 2 && frm_u == 5) || (framerate == 2'b10 && frm_d == 3 && frm_u == 0) || (framerate == 2'b11 && frm_d == 3 && frm_u == 0))) begin
+                frm_u <= 0;
+                frm_d <= 0;
+                sec_u <= sec_u + 1;
+            end
+
+            if(frm_counter == 3 && sec_u == 10) begin
+                sec_u <= 0;
+                sec_d <= sec_d + 1;
+            end
+
+            if(frm_counter == 4 && sec_d == 6) begin
+                sec_d <= 0;
+                min_u <= min_u + 1;
+            end
+
+            if(frm_counter == 5 && min_u == 10) begin
+                min_u <= 0;
+                min_d <= min_d + 1;
+            end
+
+            if(frm_counter == 6 && min_d == 6) begin
+                min_d <= 0;
+                hrs_u <= hrs_u + 1;
+            end
+
+            if(frm_counter == 7 && hrs_u == 10) begin
+                hrs_u <= 0;
+                hrs_d <= hrs_d + 1;
+            end
+
+            if(frm_counter == 8 && hrs_d == 2 && hrs_u == 4) begin
+                hrs_u <= 0;
+                hrs_d <= 0;
+            end
+
+            if(frm_counter == 9 && dropframe == 1'b1 && frm_u == 0 && frm_d == 0 && sec_d == 0 && sec_u == 0 && min_u != 0) begin
+                frm_u <= 2;
+            end
+
+            if(frm_counter == 10) begin
                 output_buffer <= {frm_u[0],
                 frm_u[1],
                 frm_u[2],
@@ -94,7 +108,7 @@ module ltc (
                 4'b0, // user bits field 1
                 frm_d[0],
                 frm_d[1],
-                1'b0, // drop frame flag, 1 = dropframe, 0 = non drop frame
+                dropframe, // drop frame flag, 1 = dropframe, 0 = non drop frame
                 1'b0, // color frame flag
                 4'b0, // user bits field 2
                 sec_u[0],
@@ -130,8 +144,9 @@ module ltc (
                 16'b0011111111111101}; // sync word, fixed pattern
             end
 
-            if(frm_counter == 2) begin
-                if(framerate == 2'b00 || framerate == 2'b11) begin // 24 or 30 fps
+            // Polarity correction bit calculation, makes sure each frame starts with a rising edge
+            if(frm_counter == 11) begin
+                if(framerate == 2'b00 || framerate == 2'b10 || framerate == 2'b11) begin // 24, 29.97 or 30 fps
                     output_buffer[52] <= ~^output_buffer[79:16];
                 end
                 if(framerate == 2'b01) begin // 25 fps
@@ -140,8 +155,11 @@ module ltc (
             end
 
             // 80 bits per frame
+            // bit counter
+            // 12MHz: 24 fps: 3125, 25 fps: 3000, 29.97 fps: 2502.5, 30 fps: 2500
+            // 24MHz: 24 fps: 6250, 25 fps: 6000, 29.97 fps: 5005, 30 fps: 5000
             bit_counter <= bit_counter + 1;
-            if((framerate == 2'b00 && bit_counter + 1 == 3_125) || (framerate == 2'b01 && bit_counter + 1 == 3_000) || (framerate == 2'b11 && bit_counter + 1 == 2_500)) begin
+            if((framerate == 2'b00 && bit_counter + 1 == 6_250) || (framerate == 2'b01 && bit_counter + 1 == 6_000) || (framerate == 2'b10 && bit_counter + 1 == 5_005) || (framerate == 2'b11 && bit_counter + 1 == 5_000)) begin
                 bit_clk <= ~bit_clk;
                 bit_counter <= 0;
             end
@@ -159,7 +177,7 @@ module ltc (
         end
     end
 
-	wire sys_clk;
+    wire sys_clk;
     assign sys_clk = clk;
 
 endmodule
